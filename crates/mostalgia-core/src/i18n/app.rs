@@ -214,4 +214,6 @@ pub const EN: &[(&str, &str)] = &[
     ("{} von {} geladen", "{} of {} downloaded"),
     ("Nicht jetzt", "Not now"),
     ("Herunterladen", "Download"),
+    // Video links: sign-in from a browser
+    ("YouTube will eine Anmeldung – neuer Versuch mit {} …", "YouTube wants a sign-in – trying again with {} …"),
 ];

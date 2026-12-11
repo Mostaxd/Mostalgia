@@ -10,6 +10,12 @@
 //!
 //! The audio-only M4A (AAC) stream is preferred, which decodes without
 //! ffmpeg; other formats go through ffmpeg like any import.
+//!
+//! When YouTube asks to "sign in to confirm you're not a bot" (it does for
+//! connections it doesn't trust), the download is tried again with the
+//! YouTube sign-in of a browser on this computer (yt-dlp's
+//! `--cookies-from-browser`; yt-dlp reads the cookies locally and sends
+//! them only to the video's site). Which browser, or none, is a setting.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +30,28 @@ use crate::i18n::tr;
 const RELEASES: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
 /// A managed yt-dlp older than this is fetched again before use.
 const REFRESH_AFTER: Duration = Duration::from_secs(7 * 24 * 3600);
+/// …and older than this before trying again after a refused download
+/// (sites change; a new yt-dlp often gets through again).
+const REFRESH_ON_ERROR_AFTER: Duration = Duration::from_secs(24 * 3600);
+
+/// Browsers whose sign-in yt-dlp can use (its name for them, shown name),
+/// in the order "automatic" tries them: Firefox first, as Chromium-based
+/// browsers on Windows lock their cookies while they run.
+pub const BROWSERS: &[(&str, &str)] = &[
+    ("firefox", "Firefox"),
+    ("chrome", "Chrome"),
+    ("brave", "Brave"),
+    ("edge", "Edge"),
+    ("chromium", "Chromium"),
+    ("vivaldi", "Vivaldi"),
+    ("opera", "Opera"),
+    ("safari", "Safari"),
+];
+
+/// The setting's value for "try the browsers found on this computer".
+pub const AUTO_BROWSER: &str = "auto";
+/// The setting's value for "never use a browser's sign-in".
+pub const NO_BROWSER: &str = "off";
 
 /// `s` as a link to import (`https://` added when it was left out), or
 /// `None` when it isn't one.
@@ -44,6 +72,9 @@ pub enum Stage {
     Tool(Option<f32>),
     /// Downloading the video's sound.
     Downloading(Option<f32>),
+    /// The site asked for a sign-in; trying again with this browser's
+    /// (its shown name).
+    SigningIn(&'static str),
     /// Then the file import.
     Import(crate::media_import::Stage),
 }
@@ -157,10 +188,15 @@ struct Downloaded {
     title: String,
 }
 
-/// Downloads `url`'s sound into `dir` with `tool`.
-fn download(tool: &Path, url: &str, dir: &Path, progress: &dyn Fn(Stage)) -> Result<Downloaded> {
+/// Downloads `url`'s sound into `dir` with `tool`, with the sign-in of
+/// `browser` (yt-dlp's name for it) when given.
+fn download(tool: &Path, url: &str, dir: &Path, browser: Option<&str>, progress: &dyn Fn(Stage)) -> Result<Downloaded> {
     progress(Stage::Downloading(None));
-    let mut child = crate::media_import::quiet_command(tool)
+    let mut command = crate::media_import::quiet_command(tool);
+    if let Some(b) = browser {
+        command.args(["--cookies-from-browser", b]);
+    }
+    let mut child = command
         .env("PYTHONIOENCODING", "utf-8")
         .args(["--no-playlist", "--playlist-items", "1", "--no-mtime", "--no-warnings", "--newline", "--encoding", "utf-8"])
         .args(["-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best"])
@@ -214,6 +250,130 @@ fn download(tool: &Path, url: &str, dir: &Path, progress: &dyn Fn(Stage)) -> Res
     Ok(Downloaded { file, title })
 }
 
+/// The site refused the download until someone signs in (YouTube's bot
+/// check, age-restricted or members-only videos).
+pub fn needs_sign_in(error: &str) -> bool {
+    let e = error.to_lowercase();
+    ["sign in to confirm", "--cookies-from-browser", "use --cookies", "confirm your age", "members-only", "login required", "requires authentication"]
+        .iter()
+        .any(|p| e.contains(p))
+}
+
+/// Folders where `browser` keeps its profiles on this system.
+fn profile_dirs(browser: &str) -> Vec<PathBuf> {
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut v: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        let roaming = dirs::data_dir().unwrap_or_default();
+        let local = dirs::data_local_dir().unwrap_or_default();
+        match browser {
+            "firefox" => v.push(roaming.join("Mozilla").join("Firefox")),
+            "chrome" => v.push(local.join("Google").join("Chrome").join("User Data")),
+            "brave" => v.push(local.join("BraveSoftware").join("Brave-Browser").join("User Data")),
+            "edge" => v.push(local.join("Microsoft").join("Edge").join("User Data")),
+            "chromium" => v.push(local.join("Chromium").join("User Data")),
+            "vivaldi" => v.push(local.join("Vivaldi").join("User Data")),
+            "opera" => v.push(roaming.join("Opera Software").join("Opera Stable")),
+            _ => {}
+        }
+    } else if cfg!(target_os = "macos") {
+        let support = home.join("Library").join("Application Support");
+        match browser {
+            "firefox" => v.push(support.join("Firefox")),
+            "chrome" => v.push(support.join("Google").join("Chrome")),
+            "brave" => v.push(support.join("BraveSoftware").join("Brave-Browser")),
+            "edge" => v.push(support.join("Microsoft Edge")),
+            "chromium" => v.push(support.join("Chromium")),
+            "vivaldi" => v.push(support.join("Vivaldi")),
+            "opera" => v.push(support.join("com.operasoftware.Opera")),
+            "safari" => v.push(home.join("Library").join("Cookies")),
+            _ => {}
+        }
+    } else {
+        let config = home.join(".config");
+        match browser {
+            "firefox" => v.extend([
+                home.join(".mozilla").join("firefox"),
+                home.join("snap").join("firefox").join("common").join(".mozilla").join("firefox"),
+                home.join(".var").join("app").join("org.mozilla.firefox").join(".mozilla").join("firefox"),
+            ]),
+            "chrome" => v.push(config.join("google-chrome")),
+            "brave" => v.push(config.join("BraveSoftware").join("Brave-Browser")),
+            "edge" => v.push(config.join("microsoft-edge")),
+            "chromium" => v.extend([config.join("chromium"), home.join("snap").join("chromium").join("common").join("chromium")]),
+            "vivaldi" => v.push(config.join("vivaldi")),
+            "opera" => v.push(config.join("opera")),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// The browsers that have a profile on this computer, in [`BROWSERS`] order.
+pub fn installed_browsers() -> Vec<&'static str> {
+    BROWSERS.iter().map(|(b, _)| *b).filter(|b| profile_dirs(b).iter().any(|d| d.is_dir())).collect()
+}
+
+/// A browser's shown name.
+pub fn browser_name(browser: &str) -> &'static str {
+    BROWSERS.iter().find(|(b, _)| *b == browser).map_or("?", |(_, n)| *n)
+}
+
+/// The browsers to try for `setting` ("auto", "off" or a browser).
+fn browsers_to_try(setting: &str) -> Vec<&'static str> {
+    match setting {
+        NO_BROWSER => Vec::new(),
+        AUTO_BROWSER | "" => installed_browsers(),
+        b => BROWSERS.iter().map(|(n, _)| *n).filter(|n| *n == b).collect(),
+    }
+}
+
+/// After the site asked for a sign-in: a fresher yt-dlp first (a day-old
+/// one often gets through again), then each browser's sign-in in turn.
+fn download_signed_in(tool: &Path, url: &str, dir: &Path, setting: &str, refused: anyhow::Error, progress: &dyn Fn(Stage)) -> Result<Downloaded> {
+    let managed = managed_path();
+    if tool == managed {
+        let old = managed
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| SystemTime::now().duration_since(t).unwrap_or_default() > REFRESH_ON_ERROR_AFTER)
+            .unwrap_or(false);
+        if old && fetch_tool(&managed, progress).is_ok() && works(&managed) {
+            match download(tool, url, dir, None, progress) {
+                Ok(got) => return Ok(got),
+                Err(e) if !needs_sign_in(&format!("{e:#}")) => return Err(e),
+                Err(_) => {}
+            }
+        }
+    }
+    let browsers = browsers_to_try(setting);
+    let mut tried: Vec<&str> = Vec::new();
+    for browser in &browsers {
+        progress(Stage::SigningIn(browser_name(browser)));
+        match download(tool, url, dir, Some(browser), progress) {
+            Ok(got) => return Ok(got),
+            Err(e) => {
+                eprintln!("[mostalgia] {url} with {browser}'s sign-in: {e:#}");
+                tried.push(browser_name(browser));
+            }
+        }
+    }
+    let reason = format!("{refused:#}");
+    let hint = if setting == NO_BROWSER {
+        crate::i18n::tr("Erlaube unter Einstellungen → Speicher → Video-Links, die YouTube-Anmeldung eines Browsers zu nutzen.").to_string()
+    } else if tried.is_empty() {
+        crate::i18n::tr("Melde dich in Firefox, Chrome oder einem anderen Browser bei YouTube an und versuche es noch einmal.").to_string()
+    } else {
+        let mut hint = crate::i18n::trf("Mit der Anmeldung aus {} ging es auch nicht. Melde dich dort bei YouTube an und versuche es noch einmal.", &[&tried.join(", ")]);
+        if cfg!(windows) {
+            hint.push(' ');
+            hint.push_str(crate::i18n::tr("Unter Windows klappt Firefox am besten; Chrome und Edge sperren ihre Anmeldedaten, solange sie laufen."));
+        }
+        hint
+    };
+    bail!("{reason}\n\n{}\n{hint}", crate::i18n::tr("YouTube will eine Anmeldung, um zu prüfen, dass kein Bot lädt."))
+}
+
 /// "1048576 4194304" (bytes so far, in all; "NA" when unknown) → 0.25.
 fn parse_progress(s: &str) -> Option<f32> {
     let mut parts = s.split_whitespace().map(|p| p.parse::<f64>().ok());
@@ -224,10 +384,13 @@ fn parse_progress(s: &str) -> Option<f32> {
 /// Imports the video at `url` as a meeting started at `started_at`:
 /// downloads its sound, then imports it like a file (see
 /// `media_import::import`) under the video's title, with the engine
-/// `engine` makes (only once the download worked). Returns what was saved
-/// and that title.
+/// `engine` makes (only once the download worked). When the site asks for
+/// a sign-in, the browsers `browser` names are tried ("auto", "off" or
+/// one browser; see [`BROWSERS`]). Returns what was saved and that title.
+#[allow(clippy::too_many_arguments)]
 pub fn import(
     url: &str,
+    browser: &str,
     started_at: DateTime<Local>,
     engine: impl FnOnce() -> Result<crate::transcribe::Engine>,
     opts: &crate::finalize::FinalPassOptions,
@@ -238,7 +401,11 @@ pub fn import(
     let scratch = crate::paths::data_dir().join("downloads").join(format!("link-{}-{}", std::process::id(), Local::now().timestamp_millis()));
     std::fs::create_dir_all(&scratch).with_context(|| format!("creating {}", scratch.display()))?;
     let result = (|| {
-        let got = download(&tool, url, &scratch, progress)?;
+        let got = match download(&tool, url, &scratch, None, progress) {
+            Ok(got) => got,
+            Err(e) if needs_sign_in(&format!("{e:#}")) => download_signed_in(&tool, url, &scratch, browser, e, progress)?,
+            Err(e) => return Err(e),
+        };
         let mut engine = engine()?;
         let saved = crate::media_import::import(&got.file, &got.title, started_at, &mut engine, opts, language, &|s| progress(Stage::Import(s)))?;
         Ok((saved, got.title))
@@ -272,6 +439,27 @@ mod tests {
         assert_eq!(normalize("hello world"), None);
         assert_eq!(normalize("notalink"), None);
         assert_eq!(normalize(""), None);
+    }
+
+    #[test]
+    fn sign_in_errors() {
+        let bot = "yt-dlp: [youtube] UlfniLzuwa0: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication.";
+        assert!(needs_sign_in(bot));
+        assert!(needs_sign_in("yt-dlp: [youtube] x: Sign in to confirm your age. This video may be inappropriate for some users."));
+        assert!(!needs_sign_in("yt-dlp: [youtube] x: Video unavailable"));
+        assert!(!needs_sign_in("yt-dlp: Unable to download webpage: HTTP Error 404"));
+    }
+
+    #[test]
+    fn browser_choices() {
+        assert!(browsers_to_try(NO_BROWSER).is_empty());
+        assert_eq!(browsers_to_try("firefox"), ["firefox"]);
+        assert!(browsers_to_try("netscape").is_empty());
+        // "auto" only offers browsers with a profile here, in BROWSERS order.
+        let found = browsers_to_try(AUTO_BROWSER);
+        let order: Vec<&str> = BROWSERS.iter().map(|(b, _)| *b).filter(|b| found.contains(b)).collect();
+        assert_eq!(found, order);
+        assert_eq!(browser_name("edge"), "Edge");
     }
 
     #[test]

@@ -124,4 +124,10 @@ pub const EN: &[(&str, &str)] = &[
     ("yt-dlp lässt sich nicht starten", "yt-dlp can't be started"),
     ("yt-dlp hat keine Datei geliefert", "yt-dlp delivered no file"),
     ("Video", "Video"),
+    // Video links: sign-in from a browser
+    ("Erlaube unter Einstellungen → Speicher → Video-Links, die YouTube-Anmeldung eines Browsers zu nutzen.", "Allow using a browser's YouTube sign-in under Settings → Storage → Video links."),
+    ("Melde dich in Firefox, Chrome oder einem anderen Browser bei YouTube an und versuche es noch einmal.", "Sign in to YouTube in Firefox, Chrome or another browser, then try again."),
+    ("Mit der Anmeldung aus {} ging es auch nicht. Melde dich dort bei YouTube an und versuche es noch einmal.", "It didn't work with the sign-in from {} either. Sign in to YouTube there, then try again."),
+    ("Unter Windows klappt Firefox am besten; Chrome und Edge sperren ihre Anmeldedaten, solange sie laufen.", "On Windows, Firefox works best; Chrome and Edge lock their sign-in data while they're running."),
+    ("YouTube will eine Anmeldung, um zu prüfen, dass kein Bot lädt.", "YouTube wants a sign-in to check that no bot is downloading."),
 ];

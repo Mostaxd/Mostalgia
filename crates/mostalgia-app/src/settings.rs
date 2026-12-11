@@ -3567,6 +3567,58 @@ impl Render for SettingsView {
                     .children(mostalgia_core::export::Format::ALL.map(|f| h_flex().gap_2().child(Icon::new(IconName::FileText).xsmall()).child(tr(f.label())))),
             )
             .child(div().text_xs().text_color(theme.muted_foreground).child(tr("Im Terminal: mostalgia export <id> --format md|txt|srt|docx [--only notes|summary]")));
+        // Video links: whose YouTube sign-in to use when the site asks for one.
+        let current = self.config.link_sign_in_browser.clone();
+        let found = mostalgia_core::link_import::installed_browsers();
+        let mut options: Vec<(String, SharedString)> = vec![
+            (mostalgia_core::link_import::AUTO_BROWSER.into(), tr("Automatisch").into()),
+            (mostalgia_core::link_import::NO_BROWSER.into(), tr("Nie").into()),
+        ];
+        options.extend(found.iter().map(|b| (b.to_string(), mostalgia_core::link_import::browser_name(b).into())));
+        // A browser chosen earlier that isn't found any more stays visible.
+        if !options.iter().any(|(v, _)| *v == current) {
+            options.push((current.clone(), mostalgia_core::link_import::browser_name(&current).into()));
+        }
+        let buttons: Vec<AnyElement> = options
+            .into_iter()
+            .enumerate()
+            .map(|(i, (value, label))| {
+                let on = value == current;
+                Button::new(("link-browser", i))
+                    .small()
+                    .label(label)
+                    .when(on, |b| b.primary())
+                    .when(!on, |b| b.ghost())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.config.link_sign_in_browser = value.clone();
+                        this.save(cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let found_text = if found.is_empty() {
+            tr("Auf diesem Rechner wurde kein Browser gefunden.").to_string()
+        } else {
+            trf("Gefunden: {}", &[&found.iter().map(|b| mostalgia_core::link_import::browser_name(b)).collect::<Vec<_>>().join(", ")])
+        };
+        let links = ui::card(cx)
+            .child(title("Video-Links"))
+            .child(row(
+                tr("Anmeldung aus dem Browser"),
+                Some(tr("Will YouTube eine Anmeldung („Bestätige, dass du kein Bot bist“), lädt Mostalgia das Video mit der YouTube-Anmeldung deines Browsers noch einmal. Die Anmeldedaten bleiben auf diesem Rechner und gehen nur an die Seite des Videos.")),
+                h_flex().flex_wrap().gap_1().children(buttons).into_any_element(),
+            ))
+            .child(div().text_xs().text_color(theme.muted_foreground).child(found_text))
+            .when(cfg!(windows), |el| {
+                el.child(div().text_xs().text_color(theme.muted_foreground).child(tr("Unter Windows klappt Firefox am besten; Chrome und Edge sperren ihre Anmeldedaten, solange sie laufen.")))
+            });
+        cards.push(Card {
+            category: Category::Speicher,
+            title: "Video-Links",
+            keywords: "video link youtube yt-dlp bot anmeldung anmelden sign in cookies browser firefox chrome import",
+            wide: false,
+            element: links.into_any_element(),
+        });
         cards.push(Card {
             category: Category::Speicher,
             title: "Export",

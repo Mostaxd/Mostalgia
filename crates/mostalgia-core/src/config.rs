@@ -23,6 +23,10 @@ pub struct Config {
     /// The fixed languages picked last, newest first (at most two), for the
     /// shortcuts in the recording language menu.
     pub recent_languages: Vec<String>,
+    /// When a video site asks for a sign-in ("confirm you're not a bot"):
+    /// use a browser's sign-in, "auto" (the browsers found here), "off", or
+    /// one browser ("firefox", "chrome", …).
+    pub link_sign_in_browser: String,
     /// Languages spoken in the user's meetings (Whisper codes like "de");
     /// with "auto", detection only chooses among these. Empty = any.
     pub meeting_languages: Vec<String>,
@@ -340,6 +344,7 @@ impl Default for Config {
             record_system: true,
             language: "auto".into(),
             recent_languages: Vec::new(),
+            link_sign_in_browser: "auto".into(),
             meeting_languages: Vec::new(),
             whisper_model: None,
             vad_threshold: vad::DEFAULT_THRESHOLD,

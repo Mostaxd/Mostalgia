@@ -367,4 +367,11 @@ pub const EN: &[(&str, &str)] = &[
     ("{} Zeilen und {} Zusammenfassungen in {} Besprechungen korrigiert.", "Corrected {} lines and {} summaries in {} meetings."),
     ("Ältere Besprechungen nicht korrigiert: {}", "Older meetings not corrected: {}"),
     ("Glossar nicht gespeichert: {}", "Glossary not saved: {}"),
+    // Video links: sign-in from a browser
+    ("Nie", "Never"),
+    ("Auf diesem Rechner wurde kein Browser gefunden.", "No browser was found on this computer."),
+    ("Gefunden: {}", "Found: {}"),
+    ("Video-Links", "Video links"),
+    ("Anmeldung aus dem Browser", "Sign-in from a browser"),
+    ("Will YouTube eine Anmeldung („Bestätige, dass du kein Bot bist“), lädt Mostalgia das Video mit der YouTube-Anmeldung deines Browsers noch einmal. Die Anmeldedaten bleiben auf diesem Rechner und gehen nur an die Seite des Videos.", "When YouTube asks for a sign-in (“Confirm you're not a bot”), Mostalgia downloads the video again with your browser's YouTube sign-in. The sign-in data stays on this computer and only goes to the video's site."),
 ];

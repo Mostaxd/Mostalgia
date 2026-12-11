@@ -1718,12 +1718,13 @@ impl MostalgiaApp {
                 let (label, f) = match stage {
                     Stage::Tool(f) => (percent("yt-dlp wird eingerichtet …", f), f),
                     Stage::Downloading(f) => (percent("Video wird geladen …", f), f),
+                    Stage::SigningIn(browser) => (trf("YouTube will eine Anmeldung – neuer Versuch mit {} …", &[&browser]), None),
                     Stage::Import(mostalgia_core::media_import::Stage::Reading(f)) => (percent("Audio wird gelesen …", f), f),
                     Stage::Import(_) => return,
                 };
                 processing::stage(key, label, f);
             };
-            let result = link_import::import(&url, chrono::Local::now(), || mostalgia_core::finalize::engine_for(&config, &config.final_engine), &opts, &config.language, &report);
+            let result = link_import::import(&url, &config.link_sign_in_browser, chrono::Local::now(), || mostalgia_core::finalize::engine_for(&config, &config.final_engine), &opts, &config.language, &report);
             processing::clear(key);
             result.map_err(|e| trf("Import von {} fehlgeschlagen: {}", &[&url, &format!("{e:#}")]))
         });
